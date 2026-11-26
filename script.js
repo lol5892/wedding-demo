@@ -244,8 +244,6 @@ const fabMain = document.getElementById("fabMain");
 const fabActions = document.getElementById("fabActions");
 const contactToggle = document.getElementById("contactToggle");
 const contactPanel = document.getElementById("contactPanel");
-const soundInvite = document.getElementById("soundInvite");
-const SOUND_HERO_KEY = "weddingSoundHero_v3";
 const CONTACT_TIP_KEY = "weddingContactTip_v1";
 /** Запас, если transitionend на панели не пришёл (синхрон с --contact-morph-dur в styles.css) */
 const FAB_CONTACT_PANEL_CLOSE_FALLBACK_MS = 720;
@@ -263,61 +261,15 @@ function clearFabCloseAfterContactsTimer() {
   }
 }
 
-(() => {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.has("replaySound")) {
-      sessionStorage.removeItem(SOUND_HERO_KEY);
-      sessionStorage.removeItem(CONTACT_TIP_KEY);
-      params.delete("replaySound");
-      const qs = params.toString();
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
-      );
-    }
-  } catch (_) {
-    /* ignore */
-  }
-
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      const f5Hard =
-        (event.key === "F5" || event.code === "F5") && (event.ctrlKey || event.metaKey);
-      const rsHard =
-        (event.key === "r" || event.key === "R") &&
-        event.shiftKey &&
-        (event.ctrlKey || event.metaKey);
-      if (!f5Hard && !rsHard) return;
-      try {
-        sessionStorage.removeItem(SOUND_HERO_KEY);
-        sessionStorage.removeItem(CONTACT_TIP_KEY);
-      } catch (_) {
-        /* ignore */
-      }
-    },
-    true,
-  );
-})();
-
-function endSoundHeroFlow() {
-  const hadSoundReveal = Boolean(fabDock?.classList.contains("is-sound-reveal"));
-  fabDock?.classList.remove("is-sound-reveal");
-  if (soundInvite) soundInvite.setAttribute("aria-hidden", "true");
-  sessionStorage.setItem(SOUND_HERO_KEY, "1");
-  if (hadSoundReveal) scheduleContactTipAfterSoundHero();
-}
-
 const contactTipMorph = document.getElementById("contactTipMorph");
 const contactTipOk = document.getElementById("contactTipOk");
 
-function scheduleContactTipAfterSoundHero() {
+function scheduleContactTip() {
   if (sessionStorage.getItem(CONTACT_TIP_KEY) === "1") return;
   if (!contactTipMorph || !contactToggle || !fabDock) return;
   window.setTimeout(() => {
     if (sessionStorage.getItem(CONTACT_TIP_KEY) === "1") return;
+    if (!fabDock.classList.contains("is-open") || fabDock.classList.contains("is-contact-open")) return;
     void openFabAndShowContactTip();
   }, 700);
 }
@@ -381,9 +333,6 @@ const setFabOpen = (open, opts = {}) => {
   if (open) {
     clearFabCloseAfterContactsTimer();
   }
-  if (!open && fabDock.classList.contains("is-sound-reveal")) {
-    endSoundHeroFlow();
-  }
   if (!open && fabDock.classList.contains("is-contact-tip-reveal")) {
     hideContactTip();
   }
@@ -441,6 +390,7 @@ if (fabMain && fabDock) {
       requestCloseFabMenu();
     } else {
       setFabOpen(true);
+      scheduleContactTip();
     }
   });
 }
@@ -733,11 +683,9 @@ if (canvas && ctx && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   renderParticles();
 }
 
-// Ambient sound toggle (no autoplay — user enables via button after reading invite).
+// Ambient sound toggle (starts on explicit user interaction).
 const ambientAudio = document.getElementById("ambientAudio");
 const soundToggle = document.getElementById("soundToggle");
-const soundInviteClose = document.getElementById("soundInviteClose");
-const soundInvitePlay = document.getElementById("soundInvitePlay");
 
 if (ambientAudio && soundToggle) {
   const setSoundUi = (isOn) => {
@@ -745,19 +693,6 @@ if (ambientAudio && soundToggle) {
     soundToggle.setAttribute("aria-pressed", isOn ? "true" : "false");
     soundToggle.title = isOn ? "Выключить звук" : "Включить звук";
     soundToggle.setAttribute("aria-label", isOn ? "Звук: вкл" : "Звук: выкл");
-    if (soundInvitePlay) {
-      soundInvitePlay.classList.toggle("is-off", !isOn);
-      soundInvitePlay.setAttribute("aria-pressed", isOn ? "true" : "false");
-    }
-  };
-
-  const startSoundHeroFlow = () => {
-    if (!fabDock || !soundInvite || sessionStorage.getItem(SOUND_HERO_KEY) === "1") return;
-    fabDock.classList.add("is-sound-reveal");
-    soundInvite.setAttribute("aria-hidden", "false");
-    window.setTimeout(() => {
-      soundInvitePlay?.focus({ preventScroll: true });
-    }, 720);
   };
 
   const FADE_TARGET_VOLUME = 0.3;
@@ -796,13 +731,10 @@ if (ambientAudio && soundToggle) {
   };
 
   const enableSound = async () => {
-    const wasSoundReveal = Boolean(fabDock?.classList.contains("is-sound-reveal"));
     ambientAudio.muted = false;
     await tryPlay();
     fadeVolumeTo(FADE_TARGET_VOLUME, FADE_DURATION_MS);
     setSoundUi(true);
-    endSoundHeroFlow();
-    if (wasSoundReveal) requestCloseFabMenu();
   };
 
   const disableSound = () => {
@@ -831,28 +763,4 @@ if (ambientAudio && soundToggle) {
   };
 
   soundToggle.addEventListener("click", onSoundPrimaryClick);
-
-  soundInvitePlay?.addEventListener("click", onSoundPrimaryClick);
-
-  soundInviteClose?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    endSoundHeroFlow();
-    requestCloseFabMenu();
-  });
-
-  if (!sessionStorage.getItem(SOUND_HERO_KEY)) {
-    window.setTimeout(() => {
-      if (sessionStorage.getItem(SOUND_HERO_KEY) === "1") return;
-      if (fabDock && fabMain) setFabOpen(true);
-    }, 550);
-    window.setTimeout(() => {
-      if (sessionStorage.getItem(SOUND_HERO_KEY) === "1") return;
-      if (!fabDock || !fabMain) return;
-      setFabOpen(true);
-      window.requestAnimationFrame(() => {
-        if (sessionStorage.getItem(SOUND_HERO_KEY) === "1") return;
-        startSoundHeroFlow();
-      });
-    }, 550 + 920);
-  }
 }
